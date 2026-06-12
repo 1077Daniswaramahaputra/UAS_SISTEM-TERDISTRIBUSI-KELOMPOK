@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Doctor Appointment Booking</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f7f6; }
+        .container { max-width: 900px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0px 0px 10px rgba(0,0,0,0.1); }
+        h2 { text-align: center; color: #333; }
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .full-width { grid-column: span 2; }
+        input, textarea { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        button { width: 100%; padding: 10px; background-color: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 16px; margin-top: 10px; }
+        button:hover { background-color: #218838; }
+        .btn-cancel { background-color: #6c757d; display: none; }
+        .btn-cancel:hover { background-color: #5a6268; }
+        .btn-edit { background-color: #ffc107; color: black; padding: 5px; font-size: 12px; margin-bottom: 4px; }
+        .btn-delete { background-color: #dc3545; padding: 5px; font-size: 12px; margin-top: 0; }
+        .table-responsive { overflow-x: auto; }
+        table { width: 100%; margin-top: 20px; border-collapse: collapse; min-width: 800px; }
+        th, td { padding: 10px; border: 1px solid #ddd; text-align: left; font-size: 14px; }
+        th { background-color: #007bff; color: white; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 id="formTitle">Book an Appointment</h2>
+    <form id="bookingForm">
+        <input type="hidden" id="editId">
+        <div class="form-grid">
+            <input type="text" id="patientName" placeholder="Nama Pasien" required>
+            <input type="email" id="patientEmail" placeholder="Email Pasien" required>
+            <input type="tel" id="patientPhone" placeholder="Nomor HP" required>
+            <input type="text" id="doctorName" placeholder="Nama Dokter" required>
+            <textarea id="patientAddress" class="full-width" placeholder="Alamat Pasien" rows="2" required></textarea>
+            <input type="date" id="appointmentDate" required>
+            <input type="time" id="appointmentTime" required>
+        </div>
+        <button type="submit" id="submitBtn">Book Now</button>
+        <button type="button" id="cancelBtn" class="btn-cancel" onclick="cancelEdit()">Batal Edit</button>
+    </form>
+    <p id="message" style="text-align: center; color: green; font-weight: bold;"></p>
+
+    <hr style="margin: 30px 0;">
+
+    <h2>Daftar Appointment</h2>
+    <button onclick="loadAppointments()" style="background-color: #007bff; width: auto; margin-bottom: 10px;">Refresh Data</button>
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Pasien</th>
+                    <th>Kontak</th>
+                    <th>Alamat</th>
+                    <th>Dokter</th>
+                    <th>Jadwal</th>
+                    <th>Aksi</th>
+                </tr>
+            </thead>
+            <tbody id="appointmentTable">
+                </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    const API_URL = "http://localhost:8080/api";
+    let globalAppointments = [];
+
+    document.getElementById('bookingForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        
+        const editId = document.getElementById('editId').value;
+        const data = {
+            patient_name: document.getElementById('patientName').value,
+            patient_email: document.getElementById('patientEmail').value,
+            patient_phone: document.getElementById('patientPhone').value,
+            patient_address: document.getElementById('patientAddress').value,
+            doctor_name: document.getElementById('doctorName').value,
+            appointment_date: document.getElementById('appointmentDate').value,
+            appointment_time: document.getElementById('appointmentTime').value
+        };
+
+        try {
+            let response;
+            if (editId) {
+                // Proses Edit (PUT)
+                response = await fetch(`${API_URL}/appointments/${editId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+            } else {
+                // Proses Tambah Baru (POST)
+                response = await fetch(`${API_URL}/book`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+            }
+            
+            const result = await response.json();
+            document.getElementById('message').innerText = result.message + " (Handled by Node " + result.handled_by_node + ")";
+            cancelEdit(); // Reset form
+            loadAppointments();
+        } catch (error) {
+            console.error("Error:", error);
+            document.getElementById('message').innerText = "Gagal memproses data.";
+            document.getElementById('message').style.color = "red";
+        }
+    });
+
+    async function loadAppointments() {
+        try {
+            const response = await fetch(`${API_URL}/appointments`);
+            globalAppointments = await response.json();
+            const tbody = document.getElementById('appointmentTable');
+            tbody.innerHTML = '';
+            
+            globalAppointments.forEach(app => {
+                tbody.innerHTML += `
+                    <tr>
+                        <td>${app.id}</td>
+                        <td><b>${app.patient_name}</b></td>
+                        <td>${app.patient_email}<br><small>${app.patient_phone}</small></td>
+                        <td>${app.patient_address}</td>
+                        <td>${app.doctor_name}</td>
+                        <td>${app.appointment_date}<br><small>${app.appointment_time}</small></td>
+                        <td>
+                            <button class="btn-edit" onclick="editAppointment(${app.id})">Edit</button>
+                            <button class="btn-delete" onclick="deleteAppointment(${app.id})">Hapus</button>
+                        </td>
+                    </tr>
+                `;
+            });
+        } catch (error) {
+            console.error("Error memuat data:", error);
+        }
+    }
+
+    function editAppointment(id) {
+        const app = globalAppointments.find(a => a.id === id);
+        if (app) {
+            document.getElementById('editId').value = app.id;
+            document.getElementById('patientName').value = app.patient_name;
+            document.getElementById('patientEmail').value = app.patient_email;
+            document.getElementById('patientPhone').value = app.patient_phone;
+            document.getElementById('patientAddress').value = app.patient_address;
+            document.getElementById('doctorName').value = app.doctor_name;
+            document.getElementById('appointmentDate').value = app.appointment_date;
+            document.getElementById('appointmentTime').value = app.appointment_time;
+            
+            document.getElementById('formTitle').innerText = "Edit Appointment ID: " + app.id;
+            document.getElementById('submitBtn').innerText = "Update Appointment";
+            document.getElementById('cancelBtn').style.display = "block";
+            window.scrollTo(0, 0); // Scroll halaman ke atas
+        }
+    }
+
+    function cancelEdit() {
+        document.getElementById('bookingForm').reset();
+        document.getElementById('editId').value = "";
+        document.getElementById('formTitle').innerText = "Book an Appointment";
+        document.getElementById('submitBtn').innerText = "Book Now";
+        document.getElementById('cancelBtn').style.display = "none";
+    }
+
+    async function deleteAppointment(id) {
+        if (confirm("Apakah Anda yakin ingin menghapus appointment ID " + id + "?")) {
+            try {
+                const response = await fetch(`${API_URL}/appointments/${id}`, { method: 'DELETE' });
+                const result = await response.json();
+                document.getElementById('message').innerText = result.message + " (Handled by Node " + result.handled_by_node + ")";
+                loadAppointments();
+            } catch (error) {
+                console.error("Error menghapus data:", error);
+            }
+        }
+    }
+
+    // Muat data saat pertama kali dibuka
+    loadAppointments();
+</script>
+</body>
+</html>

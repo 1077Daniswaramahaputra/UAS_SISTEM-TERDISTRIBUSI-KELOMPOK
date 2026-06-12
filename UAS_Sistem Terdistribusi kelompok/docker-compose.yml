@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  db:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: doctor_appointment
+    ports:
+      - "5432:5432"
+
+  # ==========================================
+  # MULTIPLE NODES (Untuk Ring-Based Election)
+  # ==========================================
+  appointment-node-1:
+    build: ./appointment-service
+    depends_on: [db, rabbitmq]
+    environment:
+      - DB_HOST=db
+      - RABBITMQ_HOST=rabbitmq
+      - NODE_ID=1
+      - NEXT_NODE_URL=http://appointment-node-2:5000 # Lempar ke node 2
+
+  appointment-node-2:
+    build: ./appointment-service
+    depends_on: [db, rabbitmq]
+    environment:
+      - DB_HOST=db
+      - RABBITMQ_HOST=rabbitmq
+      - NODE_ID=2
+      - NEXT_NODE_URL=http://appointment-node-3:5000 # Lempar ke node 3
+
+  appointment-node-3:
+    build: ./appointment-service
+    depends_on: [db, rabbitmq]
+    environment:
+      - DB_HOST=db
+      - RABBITMQ_HOST=rabbitmq
+      - NODE_ID=3
+      - NEXT_NODE_URL=http://appointment-node-1:5000 # Lempar balik ke node 1 (Membentuk Ring)
+
+  # ==========================================
+  # WORKER SERVICE
+  # ==========================================
+  notification-service:
+    build: ./notification-service
+    depends_on: [rabbitmq]
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+
+  # ==========================================
+  # FRONTEND GUI
+  # ==========================================
+  frontend:
+    build: ./frontend-gui
+    ports:
+      - "80:80"
+
+  # ==========================================
+  # API LOAD BALANCER (Nginx)
+  # ==========================================
+  api-gateway:
+    image: nginx:alpine
+    ports:
+      - "8080:80" # Frontend akan menembak port ini
+    depends_on:
+      - appointment-node-1
+      - appointment-node-2
+      - appointment-node-3
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
